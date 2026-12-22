@@ -26,12 +26,13 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 
 - App shell: Next.js 16 App Router, React 19, and TypeScript
 - Client RTC: `agora-rtc-react` hooks over `agora-rtc-sdk-ng`
-- Messaging: `agora-rtm` for transcripts, agent state, metrics, and error events
+- Messaging: `agora-rtm` for transcripts and agent state (v3 sessions send no agent metrics or error events)
 - Toolkit core: `agora-agent-client-toolkit` for `AgoraVoiceAI`, transcript helpers, and turn status
 - UI components: `agora-agent-uikit` for visualizer, transcript, and mic controls
 - Server SDK: `agora-agents` for managed agent session startup
 - API routes: token generation, agent invite, and stop routes live in `app/api`
-- Default agent config: GeminiSTT (`NEXT_GOOGLE_API_KEY`) → Gemini `gemini-3.6-flash` → managed MiniMax TTS.
+- Default agent config: Gemini STT `gemini-3.5-transcribe-live` and Gemini `gemini-3.6-flash` (BYOK `NEXT_GOOGLE_API_KEY`), then Agora-managed MiniMax TTS `speech-2.6-turbo`, on the v3 API with `agora-agents@^3.0.0`.
+- Video context: the `/api/video/analyze` result is appended to the agent instructions at start, with angle brackets neutralized (v3 rejects tags in instructions).
 
 ## Supported Modes
 
@@ -62,9 +63,10 @@ The sections below (Start Here, Patterns, Anti-Patterns, etc.) remain the canoni
 - `components/LandingPage.tsx`: session bootstrap, RTM setup, provider wiring, and conversation lifecycle.
 - `components/ConversationComponent.tsx`: RTC join, mic publication, `AgoraVoiceAI` init, transcript state, and renewals.
 - `components/QuickstartConversationLayout.tsx`: in-call header, transcript rail, and controls dock.
-- `components/QuickstartPipelineMetrics.tsx`: per-stage latency chips from `AGENT_METRICS`.
+- `components/QuickstartPipelineMetrics.tsx`: per-stage latency chips from `AGENT_METRICS` (empty on v3 sessions).
 - `components/QuickstartTranscriptPanel.tsx`: live transcript rail.
-- `lib/agora.ts`: shared agent UID defaults.
+- `lib/agora.ts`: shared agent UID defaults and RTC limits.
+- `lib/rtc-agent.ts`: `requireEnv` and the shared `AgoraClient` factory.
 - `lib/conversation.ts`: transcript normalization and visualizer state mapping.
 - `env.local.example`: local environment template.
 - `scripts/verify-api-contracts.ts`: route contract verification.
@@ -170,7 +172,9 @@ pnpm run build
 - Do not call `localMicrophoneTrack.close()` manually; it breaks hook ownership.
 - Do not remove the `isReady` guard.
 - Do not set `reactStrictMode: false` as a workaround.
-- Do not use the deprecated `turnDetection.type: 'agora_vad'` flat API; use `turnDetection.config.start_of_speech` and `turnDetection.config.end_of_speech`.
+- Use the flat v3 `turnDetection` shape (`speechThreshold`, `startOfSpeech`, `endOfSpeech`); do not reintroduce the nested `config` / `vad_config` objects.
+- Do not reintroduce v2 fields (`area`, `advancedFeatures`, `parameters`, `data_channel`, `enable_metrics`, `enable_error_message`, `expiresIn`).
+- Do not put raw model output with angle-bracket tags into the agent instructions.
 - Do not replace `RtcTokenBuilder.buildTokenWithRtm` with an RTC-only token builder.
 - Do not hide SDK requirements only in `CLAUDE.md`; all agent-facing guidance belongs in `AGENTS.md`.
 

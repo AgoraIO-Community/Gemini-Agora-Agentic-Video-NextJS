@@ -18,9 +18,9 @@ types/               Shared TypeScript route/component contracts
 ## API Route Ownership (`app/api`)
 
 - `generate-agora-token/route.ts`: builds RTC+RTM token via `buildTokenWithRtm`.
-- `invite-agent/route.ts`: validates input/env and starts GeminiSTT (preview) → Gemini `gemini-3.6-flash` → MiniMaxTTS using `NEXT_GOOGLE_API_KEY` and standard `AgoraClient`.
-- `agent-sessions.ts`: process-local registry shared by invite and stop routes so preview-provider agents stop through their retained `AgentSession`.
-- `stop-conversation/route.ts`: removes the retained session, calls `session.stop()`, and treats missing IDs idempotently.
+- `invite-agent/route.ts`: validates input, env, and RTC limits, adds the video context to the instructions, and starts an ephemeral v3 session with Gemini STT `gemini-3.5-transcribe-live`, Gemini `gemini-3.6-flash` (`NEXT_GOOGLE_API_KEY`), and managed MiniMax TTS.
+- `stop-conversation/route.ts`: stops a session by ID with `client.sessions.stop()` and treats 404/409 as already stopped.
+- `lib/rtc-agent.ts`: `requireEnv` and the shared `AgoraClient` factory.
 
 ## Client Ownership (`components`)
 

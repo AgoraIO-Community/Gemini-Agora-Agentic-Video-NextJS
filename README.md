@@ -45,6 +45,8 @@ Agora Conversational AI invite
 Microphone -> Gemini STT -> Gemini LLM -> MiniMax TTS -> Agora RTC audio
 ```
 
+The voice agent uses the published Agora Agents SDK v3.0.0 (`agora-agents@^3.0.0`) and starts an ephemeral v3 session on `https://agents.api.agora.io`. Gemini STT `gemini-3.5-transcribe-live` and Gemini `gemini-3.6-flash` are BYOK with `NEXT_GOOGLE_API_KEY`; MiniMax `speech-2.6-turbo` TTS is Agora-managed. The video analysis is added to the agent instructions at start. Angle brackets in the analysis are replaced with look-alike characters because v3 rejects tags in instructions.
+
 This starter does not stream live Agora video directly into Gemini. The MVP architecture is:
 
 ```text
@@ -62,7 +64,7 @@ Gemini Agentic Video analysis
 - RTM
 - Conversational AI agent lifecycle
 - low-latency audio interaction
-- live transcript, agent state, and latency metrics
+- live transcript and agent state (v3 sessions do not send latency metrics)
 - managed MiniMax TTS
 
 ## Gemini Provides

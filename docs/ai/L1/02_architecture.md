@@ -5,7 +5,7 @@
 ## High-Level Shape
 
 - Next.js App Router frontend and API routes in one deployable app.
-- Browser joins Agora RTC channel and uses RTM for transcript/state/metrics/errors.
+- Browser joins Agora RTC channel and uses RTM for transcript/state. v3 sessions do not send agent metrics or error events over RTM.
 - Server-side routes mint token and call Agora Agent Server SDK.
 - Agent executes STT -> LLM -> TTS pipeline in Agora cloud.
 
@@ -24,7 +24,7 @@ Next.js API routes
   -> agora-agents (start/stop managed agent)
 
 Agora Cloud
-  -> Agent session (GeminiSTT preview + Gemini LLM + MiniMaxTTS by default)
+  -> Ephemeral v3 session (Gemini STT + Gemini LLM BYOK, managed MiniMax TTS)
   -> RTM payloads (transcript, state, metrics, error)
 ```
 
