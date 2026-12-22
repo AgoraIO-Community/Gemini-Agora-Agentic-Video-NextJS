@@ -30,7 +30,7 @@ Body (`ClientStartRequest`):
 Success (`AgentResponse`):
 
 ```json
-{ "agent_id": "...", "create_ts": 1710000000, "state": "RUNNING" }
+{ "agent_id": "...", "create_ts": 1710000000, "state": "running" }
 ```
 
 Validation failures return `400`; server failures return `500`.
@@ -47,7 +47,7 @@ Responses:
 
 ## Event/Data Interfaces
 
-- RTM transcript/state/metrics/errors consumed through `AgoraVoiceAI` event emitter.
+- RTM transcript/state consumed through `AgoraVoiceAI` event emitter. v3 sessions send no agent metrics or error events.
 - Raw RTM `message` event parsed as fallback for `message.error` and `message.sal_status` payloads.
 - `AGENT_METRICS` payloads displayed by `QuickstartPipelineMetrics`.
 
@@ -57,7 +57,7 @@ Required:
 
 - `NEXT_PUBLIC_AGORA_APP_ID`
 - `NEXT_AGORA_APP_CERTIFICATE`
-- `NEXT_GOOGLE_API_KEY` — reused by GeminiSTT (preview) and Gemini `gemini-3.6-flash`; MiniMax TTS is managed
+- `NEXT_GOOGLE_API_KEY` — BYOK key reused by Gemini STT `gemini-3.5-transcribe-live`, Gemini `gemini-3.6-flash`, and video analysis; MiniMax TTS is managed
 
 Optional and behavior-affecting:
 

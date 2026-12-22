@@ -17,53 +17,52 @@ All of the managed agent configuration is built in `app/api/invite-agent/route.t
 
 ## The Agent Builder Chain
 
-Standard `AgoraClient` starts the `GeminiSTT` preview-provider session and authenticates with the Agora app ID and certificate. The default providers all reuse `NEXT_GOOGLE_API_KEY`; the Gemini LLM and MiniMaxTTS stages are not Agora-managed.
+`createClient()` in `lib/rtc-agent.ts` builds an `AgoraClient` from the Agora app ID and certificate. The v3 SDK uses the global host, `https://agents.api.agora.io`, by default. Gemini STT and the Gemini LLM are BYOK with `NEXT_GOOGLE_API_KEY`; MiniMax TTS is Agora-managed and needs no key.
 
 ```ts
-const client = new AgoraClient({ area: Area.US, appId, appCertificate });
+const client = createClient();
 const googleApiKey = requireEnv('NEXT_GOOGLE_API_KEY');
 
 const agent = new Agent({
   client,
-  instructions: ADA_PROMPT,
+  instructions: agentInstructions, // ADA_PROMPT plus the formatted video context
   greeting: GREETING,
-  failureMessage: 'Please wait a moment.',
-  turnDetection: { language: 'en-US', config: { /* VAD settings */ } },
-  advancedFeatures: { enable_rtm: true, enable_tools: true },
-  parameters: {
-    audio_scenario: 'chorus',
-    data_channel: 'rtm',
-    enable_error_message: true,
-    enable_metrics: true,
+  // Flat v3 turn detection.
+  turnDetection: {
+    language: 'en-US',
+    speechThreshold: 0.5,
+    startOfSpeech: { type: 'vad', interruptDurationMs: 160, prefixPaddingMs: 300 },
+    endOfSpeech: { type: 'vad', silenceDurationMs: 480 },
   },
 })
   .withStt(new GeminiSTT({
     apiKey: googleApiKey,
-    languageCodes: ['en-US'],
+    model: GeminiSTTModels.Transcribe35Live, // 'gemini-3.5-transcribe-live'
+    languageHints: ['en-US'],
     customVocabulary: ['Agora', 'Gemini'],
     wordTimestamp: false,
   }))
   .withLlm(new Gemini({
     apiKey: googleApiKey,
     model: 'gemini-3.6-flash',
-    greetingMessage: GREETING,
     failureMessage: 'Please wait a moment.',
     maxHistory: 15,
-    maxOutputTokens: 1024,
-    temperature: 0.7,
-    topP: 0.95,
   }))
   .withTts(new MiniMaxTTS({
-    key: googleApiKey,
-    voiceName: 'en-US-Chirp3-HD-Charon',
-    languageCode: 'en-US',
-    sampleRate: 24000,
+    model: 'speech-2.6-turbo',
+    voiceId: 'English_captivating_female1',
   }));
 ```
 
+On the wire, Gemini stages send `model` at the top level and the key as `credential: { mode: 'byok', fields: { api_key } }`. MiniMax sends `credential: { mode: 'managed' }`, `params.model: 'speech-2.6-turbo'`, and `params.voice_setting.voice_id`.
+
+## Video Context
+
+When the request includes `video_analysis`, the route validates it with `videoAnalysisSchema` and appends a `VIDEO CONTEXT` block (summary, timestamped moments, and detailed context) to `ADA_PROMPT`. v3 rejects instructions that contain angle-bracket tags, and the analysis is model output, so `formatVideoContext` replaces `<` and `>` with `‹` and `›`. The analysis is sent once at start; this demo does not update the context of a running session.
+
 ## Session Options
 
-`createSession` takes the session options object. `session.start()` is called separately and returns the `agentId`.
+`createSession` takes the session options object. `session.start()` is called separately and returns the session ID, which the route returns as `agent_id`.
 
 ```ts
 const session = agent.createSession({
@@ -71,20 +70,22 @@ const session = agent.createSession({
   agentUid,
   remoteUids: [requester_id],
   idleTimeout: 30,
-  expiresIn: ExpiresIn.hours(1),
+  maxDuration: 3600,
+  audioScenario: 'chorus',
   debug: false,
 });
 const agentId = await session.start();
 ```
 
-| Option        | Effect                                                                               |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `channel`     | The RTC channel name the agent joins.                                                |
-| `agentUid`    | The UID the agent occupies in the channel — must match `NEXT_PUBLIC_AGENT_UID`.      |
-| `remoteUids`  | Restricts the agent to the requester's UID — protects against cross-channel sniping. |
-| `idleTimeout` | Seconds of silence before the session ends.                                          |
-| `expiresIn`   | Hard ceiling on session length, mirrors the 1-hour RTC token.                        |
-| `debug`       | Logs Agora REST API calls to the console when `true`.                                |
+| Option          | Effect                                                                               |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `channel`       | The RTC channel name the agent joins (at most 64 bytes).                             |
+| `agentUid`      | The UID the agent occupies in the channel — must match `NEXT_PUBLIC_AGENT_UID`.      |
+| `remoteUids`    | Restricts the agent to the requester's UID (at most 2147483647).                     |
+| `idleTimeout`   | Seconds of silence before the session ends.                                          |
+| `maxDuration`   | Hard ceiling on session length in seconds, mirrors the 1-hour RTC token.             |
+| `audioScenario` | Transport audio profile; `chorus` suits the web client.                              |
+| `debug`         | Logs Agora REST API calls, including the video context, when `true`.                 |
 
 ## Editing Each Surface
 
@@ -98,11 +99,11 @@ Either edit `GREETING` (changes everyone) or set `NEXT_AGENT_GREETING` in `.env.
 
 ### Change VAD behavior
 
-Edit `turnDetection.config.start_of_speech` and `turnDetection.config.end_of_speech`. Both blocks accept the new VAD param shape — do **not** revert to the deprecated `turnDetection.type: 'agora_vad'`.
+Edit `turnDetection.startOfSpeech` and `turnDetection.endOfSpeech`. Keep the flat v3 shape; do **not** reintroduce the nested `config` / `vad_config` objects.
 
 ### Swap the STT model
 
-The default is `GeminiSTT` (`gemini-3.5-transcribe-live`) with `NEXT_GOOGLE_API_KEY` and standard `AgoraClient`. Replace the provider constructor only when intentionally changing providers.
+The default is `GeminiSTT` (`gemini-3.5-transcribe-live`) with `NEXT_GOOGLE_API_KEY`. Replace the provider constructor only when intentionally changing providers.
 
 Gemini custom vocabulary and word timestamps are incompatible. Keep `wordTimestamp: false` explicit whenever `customVocabulary` is configured; the SDK rejects `wordTimestamp: true` with a custom vocabulary.
 
@@ -112,7 +113,7 @@ The default is `Gemini` model `gemini-3.6-flash`, reusing `NEXT_GOOGLE_API_KEY`.
 
 ### Swap the TTS
 
-The default is `MiniMaxTTS` with voice `en-US-Chirp3-HD-Charon`, language `en-US`, sample rate 24000, and the same `NEXT_GOOGLE_API_KEY`. Replace the constructor only when intentionally selecting another provider.
+The default is Agora-managed `MiniMaxTTS` with model `speech-2.6-turbo` (hyphens and dots, not `speech_2_6_turbo`) and voice `English_captivating_female1`. It needs no vendor key. Replace the constructor only when intentionally selecting another provider.
 
 ## Response Contract
 
@@ -122,7 +123,7 @@ On success the route returns `AgentResponse`:
 {
   "agent_id": "string",
   "create_ts": 1700000000,
-  "state": "RUNNING"
+  "state": "running"
 }
 ```
 
@@ -130,10 +131,13 @@ On success the route returns `AgentResponse`:
 
 ## Verification
 
-`scripts/verify-api-contracts.ts` mocks `Agent.prototype.createSession` and asserts:
+`scripts/verify-api-contracts.ts` mocks `fetch` and asserts:
 
-- Missing `channel_name` or `requester_id` → `400`.
-- Mocked success → `200` with `agent_id`, `create_ts`, `state`.
+- Missing `channel_name` or `requester_id` → `400`; RTC limits → `400` before any request.
+- The request goes to the v3 ephemeral sessions URL with BYOK Gemini STT 3.5 and LLM, managed MiniMax `speech-2.6-turbo`, and flat turn detection.
+- With `video_analysis`, the instructions contain the video context with angle brackets neutralized.
+- Success → `200` with `agent_id`, `create_ts`, `state`.
+- Stop success, already stopped (404/409), and failure.
 
 After editing this file, run:
 
@@ -148,8 +152,8 @@ pnpm run typecheck
 | ------------------------------------------------------ | -------------------------------------------------------------- |
 | `400 channel_name and requester_id are required`       | Browser sent an empty body or wrong field names.               |
 | `500 Agora credentials are not set`                    | `NEXT_AGORA_APP_CERTIFICATE` missing in env.                   |
-| Agent joins but never speaks                           | `NEXT_GOOGLE_API_KEY` missing/invalid or MiniMaxTTS voice settings changed incorrectly. |
-| Agent state stuck on `IDLE`                            | `enable_rtm: true` missing or RTM client not subscribed yet.   |
+| Agent joins but only says "Please wait a moment."      | `NEXT_GOOGLE_API_KEY` missing, invalid, or out of credits.     |
+| Agent state stuck on `IDLE`                            | RTM client not subscribed yet.                                 |
 | `verify:api` fails on the route                        | New required field added without updating the harness.         |
 
 ## See Also

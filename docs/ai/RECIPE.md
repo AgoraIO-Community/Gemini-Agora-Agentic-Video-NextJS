@@ -34,7 +34,7 @@ This is not a live continuous Gemini video-streaming architecture. The starter a
 Agora owns the realtime voice experience:
 
 - RTC channel connection
-- RTM transcript/state/metrics events
+- RTM transcript/state events (v3 sessions send no metrics)
 - token generation
 - Conversational AI agent invitation
 - agent lifecycle and stop flow
